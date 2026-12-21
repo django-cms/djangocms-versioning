@@ -1472,6 +1472,8 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         v1 = self.get_object(request, unquote(object_id))
         if v1 is None:
             return self._get_obj_does_not_exist_redirect(request, self.model._meta, object_id)
+        if not v1.has_view_permission(request.user):
+            raise PermissionDenied
         persist_params = {
             get_cms_setting("CMS_TOOLBAR_URL__DISABLE"): 1,
             get_cms_setting("CMS_TOOLBAR_URL__PERSIST"): 0,
@@ -1495,6 +1497,8 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
             v2 = self.get_object(request, unquote(request.GET["compare_to"]))
             if v2 is None:
                 return self._get_obj_does_not_exist_redirect(request, self.model._meta, request.GET["compare_to"])
+            elif not v2.has_view_permission(request.user):
+                raise PermissionDenied
             else:
                 v2_preview_url = get_preview_url(v2.content)
                 context.update(

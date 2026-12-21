@@ -1,5 +1,7 @@
 from unittest.mock import Mock, patch
 
+from cms.models import PagePermission
+from cms.models.permissionmodels import ACCESS_PAGE
 from cms.test_utils.testcases import CMSTestCase
 from django.apps import apps
 from django.utils.timezone import now
@@ -256,6 +258,119 @@ class TestVersionModelProperties(CMSTestCase):
             self.assertEqual(str(version), expected_str)
         finally:
             version.content.__class__.__str__ = original_str_method
+
+
+class TestVersionHasViewPermission(CMSTestCase):
+    def test_django_permissions_fallback_denies_user_without_permissions(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        self.assertFalse(version.has_view_permission(user))
+
+    def test_django_permissions_fallback_allows_view_permission(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, "view_pollcontent")
+
+        self.assertTrue(version.has_view_permission(user))
+
+    def test_django_permissions_fallback_allows_change_permission(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, "change_pollcontent")
+
+        self.assertTrue(version.has_view_permission(user))
+
+    def test_django_permissions_fallback_ignores_other_models_permissions(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, "view_poll")
+        self.add_permission(user, "delete_pollcontent")
+
+        self.assertFalse(version.has_view_permission(user))
+
+    def test_django_permissions_fallback_allows_superuser(self):
+        version = factories.PollVersionFactory()
+
+        self.assertTrue(version.has_view_permission(self.get_superuser()))
+
+    def test_content_has_view_permission_is_used(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        for result in (True, False):
+            with self.subTest(result=result):
+                with patch.object(
+                    PollContent, "has_view_permission", create=True, return_value=result
+                ) as mocked:
+                    self.assertIs(version.has_view_permission(user), result)
+                mocked.assert_called_once_with(user)
+
+    def test_content_has_view_permission_overrides_django_permissions(self):
+        version = factories.PollVersionFactory()
+
+        with patch.object(PollContent, "has_view_permission", create=True, return_value=False):
+            self.assertFalse(version.has_view_permission(self.get_superuser()))
+
+    def test_content_has_placeholder_view_permission_is_used(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        for result in (True, False):
+            with self.subTest(result=result):
+                with patch.object(
+                    PollContent, "has_placeholder_view_permission", create=True, return_value=result
+                ) as mocked:
+                    self.assertIs(version.has_view_permission(user), result)
+                mocked.assert_called_once_with(user)
+
+    def test_content_has_view_permission_takes_precedence_over_placeholder_permission(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        with patch.object(PollContent, "has_view_permission", create=True, return_value=True), patch.object(
+            PollContent, "has_placeholder_view_permission", create=True, return_value=False
+        ) as mocked_placeholder:
+            self.assertTrue(version.has_view_permission(user))
+        mocked_placeholder.assert_not_called()
+
+    def test_page_content_allows_staff_user_for_unrestricted_page(self):
+        version = factories.PageVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        self.assertTrue(version.has_view_permission(user))
+
+    def test_page_content_is_independent_of_version_state(self):
+        version = factories.PageVersionFactory(state=PUBLISHED)
+        draft = version.copy(self.get_superuser())
+        version.unpublish(self.get_superuser())
+        user = self.get_staff_user_with_no_permissions()
+
+        self.assertTrue(version.has_view_permission(user))
+        self.assertTrue(draft.has_view_permission(user))
+
+    def test_page_content_denies_staff_user_for_view_restricted_page(self):
+        version = factories.PageVersionFactory()
+        PagePermission.objects.create(
+            page=version.content.page, user=self.get_superuser(), can_view=True, grant_on=ACCESS_PAGE
+        )
+        user = self.get_staff_user_with_no_permissions()
+
+        self.assertFalse(version.has_view_permission(user))
+
+    def test_page_content_allows_user_with_view_restriction_granted(self):
+        version = factories.PageVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+        PagePermission.objects.create(page=version.content.page, user=user, can_view=True, grant_on=ACCESS_PAGE)
+
+        self.assertTrue(version.has_view_permission(user))
+
+    def test_page_content_allows_superuser_for_view_restricted_page(self):
+        version = factories.PageVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+        PagePermission.objects.create(page=version.content.page, user=user, can_view=True, grant_on=ACCESS_PAGE)
+
+        self.assertTrue(version.has_view_permission(self.get_superuser()))
 
 
 class TestVersionQuerySet(CMSTestCase):

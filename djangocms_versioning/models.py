@@ -531,6 +531,37 @@ class Version(models.Model):
         """
         return self._has_permission("change", user)
 
+    def has_view_permission(self, user) -> bool:
+        """
+        Check whether the given user has permission to view the content of this
+        version, independent of the version's state.
+
+        Uses the content's ``has_view_permission`` or ``has_placeholder_view_permission``
+        methods if available. Page contents can be viewed by anyone who can view the page.
+        Falls back to Django's view or change permission for the content object.
+
+        Parameters:
+            user (User): The user for which permission needs to be checked.
+
+        Returns:
+            bool: True if the user has permission to view the content, False otherwise.
+        """
+        from cms.models import PageContent
+
+        content = self.content
+        if hasattr(content, "has_view_permission"):
+            return content.has_view_permission(user)
+        if hasattr(content, "has_placeholder_view_permission"):
+            # Available for PageContent since django CMS 5.1
+            return content.has_placeholder_view_permission(user)
+        if isinstance(content, PageContent):
+            return content.page.has_view_permission(user)
+        # final fallback: Django perms (change implies view)
+        opts = content._meta
+        return any(
+            user.has_perm(f"{opts.app_label}.{action}_{opts.model_name}") for action in ("view", "change")
+        )
+
     def _has_permission(self, perm: str, user) -> bool:
         """
         Check if the user has the specified permission for the content by

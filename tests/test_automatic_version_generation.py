@@ -12,6 +12,7 @@ class CheckDraftEditableTestCase(CMSTestCase):
         poll = Poll.objects.create(name="my test poll")
         with pytest.warns(UserWarning):  # No user: no version is created automatically
             poll_content = PollContent.objects.create(poll=poll, language="en", text="Do you love django CMS?")
+        self.assertFalse(poll_content.versions.exists())
         version = Version.objects.create(content=poll_content, created_by=self.get_superuser())
         self.assertEqual(version.state, DRAFT)
         self.assertTrue(poll_content.versions.exists())

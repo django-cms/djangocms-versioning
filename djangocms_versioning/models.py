@@ -538,7 +538,9 @@ class Version(models.Model):
 
         Uses the content's ``has_view_permission`` or ``has_placeholder_view_permission``
         methods if available. Page contents can be viewed by anyone who can view the page.
-        Falls back to Django's view or change permission for the content object.
+        Falls back to Django's view or change permission for the content object (model-level
+        or object-level), and finally to the content's ``has_change_permission`` or
+        ``has_placeholder_change_permission`` methods, since change implies view.
 
         Parameters:
             user (User): The user for which permission needs to be checked.
@@ -556,11 +558,16 @@ class Version(models.Model):
             return content.has_placeholder_view_permission(user)
         if isinstance(content, PageContent):
             return content.page.has_view_permission(user)
-        # final fallback: Django perms (change implies view)
+        # Fallback: Django perms, model-level or object-level (change implies view)
         opts = content._meta
-        return any(
-            user.has_perm(f"{opts.app_label}.{action}_{opts.model_name}") for action in ("view", "change")
-        )
+        perms = [f"{opts.app_label}.{action}_{opts.model_name}" for action in ("view", "change")]
+        if any(user.has_perm(perm) or user.has_perm(perm, content) for perm in perms):
+            return True
+        # Final fallback: the content's own change permission hooks (change implies view)
+        for hook in ("has_change_permission", "has_placeholder_change_permission"):
+            if hasattr(content, hook):
+                return getattr(content, hook)(user)
+        return False
 
     def _has_permission(self, perm: str, user) -> bool:
         """

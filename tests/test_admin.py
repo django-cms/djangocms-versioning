@@ -2465,20 +2465,22 @@ class CompareViewTestCase(CMSTestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_compare_view_denies_compare_to_version_without_content_permission(self):
-        """The version given by compare_to is checked, too, even if it belongs
-        to a different content type than the one the view is called for."""
-        version = factories.PollVersionFactory()
-        other_version = factories.BlogPostVersionFactory()
-        url = self.get_admin_url(self.versionable.version_model_proxy, "compare", version.pk)
-        blog_url = self.get_admin_url(BlogpostCMSConfig.versioning[0].version_model_proxy, "compare", other_version.pk)
+        """The version given by compare_to is checked, too."""
+        version = factories.PageVersionFactory()
+        restricted_version = factories.PageVersionFactory()
+        PagePermission.objects.create(
+            page=restricted_version.content.page, user=self.get_superuser(), can_view=True, grant_on=ACCESS_PAGE
+        )
+        url = self.get_admin_url(
+            versionables.for_content(PageContent).version_model_proxy, "compare", version.pk
+        )
 
-        with self.login_user_context(self.get_staff_user_with_view_permission()):
-            response = self.client.get(url + f"?compare_to={other_version.pk}")
-            blog_response = self.client.get(blog_url)
+        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+            response = self.client.get(url)
+            response_compare_to = self.client.get(url + f"?compare_to={restricted_version.pk}")
 
-        self.assertNotEqual(response.status_code, 200)
-        self.assertNotIn("v2_preview_url", response.context or {})
-        self.assertEqual(blog_response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response_compare_to.status_code, 403)
 
     def test_compare_view_allows_staff_user_for_viewable_page(self):
         """Any staff user may compare versions of a page they can view"""

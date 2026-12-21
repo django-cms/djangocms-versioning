@@ -334,6 +334,37 @@ class TestVersionHasViewPermission(CMSTestCase):
             self.assertTrue(version.has_view_permission(user))
         mocked_placeholder.assert_not_called()
 
+    def test_object_level_django_permission_is_used(self):
+        version = factories.PollVersionFactory()
+        other_version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        def has_perm(perm, obj=None):
+            return perm == "polls.view_pollcontent" and obj == version.content
+
+        with patch.object(user, "has_perm", side_effect=has_perm):
+            self.assertTrue(version.has_view_permission(user))
+            self.assertFalse(other_version.has_view_permission(user))
+
+    def test_content_change_permission_hooks_grant_view(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+
+        for hook in ("has_change_permission", "has_placeholder_change_permission"):
+            for result in (True, False):
+                with self.subTest(hook=hook, result=result):
+                    with patch.object(PollContent, hook, create=True, return_value=result) as mocked:
+                        self.assertIs(version.has_view_permission(user), result)
+                    mocked.assert_called_once_with(user)
+
+    def test_django_view_permission_suffices_if_change_hook_denies(self):
+        version = factories.PollVersionFactory()
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, "view_pollcontent")
+
+        with patch.object(PollContent, "has_change_permission", create=True, return_value=False):
+            self.assertTrue(version.has_view_permission(user))
+
     def test_page_content_allows_staff_user_for_unrestricted_page(self):
         version = factories.PageVersionFactory()
         user = self.get_staff_user_with_no_permissions()

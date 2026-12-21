@@ -92,6 +92,10 @@ class PollVersionFactory(AbstractVersionFactory):
 
 
 class PollContentWithVersionFactory(PollContentFactory):
+    class Meta:
+        # The hook below creates a version, it does not change the content object
+        skip_postgeneration_save = True
+
     @factory.post_generation
     def version(self, create, extracted, **kwargs):
         # NOTE: Use this method as below to define version attributes:
@@ -136,6 +140,10 @@ class BlogPostVersionFactory(AbstractVersionFactory):
 
 
 class BlogContentWithVersionFactory(BlogContentFactory):
+    class Meta:
+        # The hook below creates a version, it does not change the content object
+        skip_postgeneration_save = True
+
     @factory.post_generation
     def version(self, create, extracted, **kwargs):
         # NOTE: Use this method as below to define version attributes:
@@ -169,6 +177,10 @@ class IncorrectBlogPostVersionFactory(AbstractVersionFactory):
 
 
 class IncorrectBlogContentWithVersionFactory(IncorrectBlogContentFactory):
+    class Meta:
+        # The hook below creates a version, it does not change the content object
+        skip_postgeneration_save = True
+
     @factory.post_generation
     def version(self, create, extracted, **kwargs):
         if not create:
@@ -176,16 +188,32 @@ class IncorrectBlogContentWithVersionFactory(IncorrectBlogContentFactory):
         IncorrectBlogPostVersionFactory(content=self, **kwargs)
 
 
+class TreeFactoryMixin:
+    """Creates tree nodes (django CMS 4.1: ``TreeNode``, 5.0+: ``Page``) that
+    form a consistent tree.
+
+    Without an explicit ``path`` the object is added as a new root node through
+    the tree API, which assigns a valid ``path`` and ``depth``. Random paths are
+    not an option: a path longer than one step implies ancestors, and both
+    treebeard and django CMS look those up, e.g., when deleting a page.
+
+    Tests that need a specific tree layout can still pass ``path`` (and
+    ``parent``); ``depth`` is then derived from the path unless given.
+    """
+
+    @classmethod
+    def _create(cls, model_class, *args, **kwargs):
+        if kwargs.get("path"):
+            steplen = getattr(model_class, "steplen", 4)
+            kwargs.setdefault("depth", len(kwargs["path"]) // steplen)
+            return super()._create(model_class, *args, **kwargs)
+        kwargs.pop("path", None)
+        return model_class.add_root(**kwargs)
+
+
 if TreeNode:
-    class TreeNodeFactory(factory.django.DjangoModelFactory):
+    class TreeNodeFactory(TreeFactoryMixin, factory.django.DjangoModelFactory):
         site = factory.fuzzy.FuzzyChoice(Site.objects.all())
-        depth = 0
-        # NOTE: Generating path this way is probably not a good way of
-        # doing it, but seems to work for our present tests which only
-        # really need a tree node to exist and not throw unique constraint
-        # errors on this field. If the data in this model starts mattering
-        # in our tests then something more will need to be done here.
-        path = FuzzyText(length=8, chars=string.digits)
 
         class Meta:
             model = TreeNode
@@ -201,13 +229,11 @@ class PageUrlFactory(factory.django.DjangoModelFactory):
         model = PageUrl
 
 
-class PageFactory(factory.django.DjangoModelFactory):
+class PageFactory(*(() if TreeNode else (TreeFactoryMixin,)), factory.django.DjangoModelFactory):
     if TreeNode:
         node = factory.SubFactory(TreeNodeFactory)
     else:
         site = factory.fuzzy.FuzzyChoice(Site.objects.all())
-        depth = 0
-        path = FuzzyText(length=8, chars=string.digits)
 
     class Meta:
         model = Page
@@ -245,6 +271,10 @@ class PageVersionFactory(AbstractVersionFactory):
 
 
 class PageContentWithVersionFactory(PageContentFactory):
+    class Meta:
+        # The hook below creates a version, it does not change the content object
+        skip_postgeneration_save = True
+
     @factory.post_generation
     def version(self, create, extracted, **kwargs):
         # NOTE: Use this method as below to define version attributes:
@@ -311,6 +341,8 @@ class PollTitleExtensionFactory(factory.django.DjangoModelFactory):
 
 
 class TestTitleExtensionFactory(factory.django.DjangoModelFactory):
+    __test__ = False  # Not a test class: keep pytest from collecting it
+
     extended_object = factory.SubFactory(PageContentFactory)
 
     class Meta:

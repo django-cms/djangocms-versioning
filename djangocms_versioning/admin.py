@@ -35,9 +35,10 @@ from django.http import (
 from django.shortcuts import redirect
 from django.template.loader import render_to_string, select_template
 from django.template.response import TemplateResponse
-from django.urls import Resolver404, path, resolve, reverse
+from django.urls import Resolver404, get_script_prefix, path, resolve, reverse
 from django.utils.encoding import force_str
 from django.utils.html import format_html
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
@@ -982,6 +983,8 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
             f"admin:{obj._meta.app_label}_{self.model._meta.model_name}_discard",
             args=(obj.pk,),
         )
+        # Discards started from the version list return to the version list
+        discard_url += "?" + urlencode({"next": version_list_url(obj.content)})
         return self.admin_action_button(
             discard_url,
             icon="bin",
@@ -1234,14 +1237,21 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         return self._internal_redirect(requested_redirect, redirect_url)
 
     def _internal_redirect(self, url, fallback):
-        """Helper function to check if the give URL is resolvable
-        If resolvable, return the URL; otherwise, returns the fallback URL.
+        """Helper function to check if the given URL is a resolvable URL within the site.
+        If so, redirects to the URL; otherwise, redirects to the fallback URL.
         """
-        if not url:
+        # Only redirect within the site: No scheme, no host, nothing a browser
+        # might interpret as such (e.g., backslashes), no malformed URLs
+        if not url or not url_has_allowed_host_and_scheme(url, allowed_hosts=None):
             return redirect(fallback)
 
+        path = urlparse(url).path
+        # ``resolve`` expects the path without the script prefix of the deployment
+        script_prefix = get_script_prefix()
+        if script_prefix != "/" and path.startswith(script_prefix):
+            path = "/" + path[len(script_prefix):]
         try:
-            resolve(url)
+            resolve(path)
         except Resolver404:
             return redirect(fallback)
 
@@ -1457,14 +1467,38 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
             return TemplateResponse(request, "djangocms_versioning/admin/discard_confirmation.html", context)
 
         version_url = version_list_url(version.content)
-        if request.POST.get("discard"):
-            ModelClass = version.content.__class__
-            deleted = version.delete()
-            if deleted[1]["last"]:
-                version_url = get_admin_url(ModelClass, "changelist")
-                self.message_user(request, _("The last version has been deleted"))
+        if not request.POST.get("discard"):
+            return redirect(version_url)
 
-        return redirect(version_url)
+        ModelClass = version.content.__class__
+        # Evaluate before the draft (and its content) is deleted
+        redirect_url = self._get_discard_redirect_url(request, version) or version_url
+        deleted = version.delete()
+        if deleted[1]["last"]:
+            # Nothing left to return to
+            self.message_user(request, _("The last version has been deleted"))
+            return redirect(get_admin_url(ModelClass, "changelist"))
+        return self._internal_redirect(request.GET.get("next"), redirect_url)
+
+    def _get_discard_redirect_url(self, request, version):
+        """Returns the URL of the published version the user gets to see after
+        discarding ``version``: its url on the site or its preview - depending on
+        the ``DJANGOCMS_VERSIONING_ON_PUBLISH_REDIRECT`` setting. Returns ``None``
+        if the version list is to be shown, i.e., if the setting is ``"versions"``,
+        or if there is no published version."""
+        if conf.ON_PUBLISH_REDIRECT not in ("preview", "published"):
+            return None
+        published = (
+            Version.objects.filter_by_content_grouping_values(version.content)
+            .filter(state=PUBLISHED)
+            .first()
+        )
+        if published is None:
+            return None
+        redirect_url = get_preview_url(published.content)
+        if conf.ON_PUBLISH_REDIRECT == "published" and hasattr(published.content, "get_absolute_url"):
+            redirect_url = get_object_live_url(published.content, site=get_current_site(request)) or redirect_url
+        return redirect_url
 
     def compare_view(self, request, object_id):
         """Compares two versions"""

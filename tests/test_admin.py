@@ -25,7 +25,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core.exceptions import ImproperlyConfigured
 from django.test import RequestFactory
-from django.test.utils import ignore_warnings
+from django.test.utils import ignore_warnings, override_script_prefix
 from django.urls import reverse
 from django.utils.html import escape
 from django.utils.http import urlencode
@@ -4044,13 +4044,34 @@ class DiscardRedirectTestCase(CMSTestCase):
     def test_discard_ignores_invalid_next(self):
         live_url = self.published.content.page.get_absolute_url("en")
 
-        for next_url in ("https://example.com/en/admin/", "//example.com/en/admin/", "/not-a-valid-url"):
+        for next_url in (
+            "https://example.com/en/admin/",
+            "//example.com/en/admin/",
+            "/not-a-valid-url",
+            "/\\example.com/en/admin/",  # Browsers read the backslash as a slash
+            "\\\\example.com/en/admin/",
+            "http://[",  # Malformed: urlparse raises a ValueError
+        ):
             with self.subTest(next=next_url):
                 self.draft = self.published.copy(self.user)
                 self.discard_url = admin_reverse(
                     "djangocms_versioning_pagecontentversion_discard", args=(self.draft.pk,)
                 )
                 self.assertEqual(self.discard(next=next_url), live_url)
+
+    def test_discard_redirects_to_next_with_script_prefix(self):
+        """A next url carries the script prefix if the project is not deployed at the root"""
+        next_url = "/prefix" + version_list_url(self.published.content)
+        # The test client takes the path without the script prefix
+        url = self.discard_url + "?" + urlencode({"next": next_url})
+
+        # The test client does not set the script prefix from SCRIPT_NAME
+        with self.login_user_context(self.user), override_script_prefix("/prefix/"):
+            response = self.client.post(url, {"discard": "1"}, SCRIPT_NAME="/prefix")
+
+        self.assertFalse(Version.objects.filter(pk=self.draft.pk).exists())
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, next_url)
 
     def test_discard_last_version_ignores_next(self):
         version = factories.PageVersionFactory(content__language="en")

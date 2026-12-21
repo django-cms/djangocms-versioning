@@ -35,9 +35,10 @@ from django.http import (
 from django.shortcuts import redirect
 from django.template.loader import render_to_string, select_template
 from django.template.response import TemplateResponse
-from django.urls import Resolver404, path, resolve, reverse
+from django.urls import Resolver404, get_script_prefix, path, resolve, reverse
 from django.utils.encoding import force_str
 from django.utils.html import format_html
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
@@ -1236,18 +1237,21 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         return self._internal_redirect(requested_redirect, redirect_url)
 
     def _internal_redirect(self, url, fallback):
-        """Helper function to check if the give URL is resolvable
-        If resolvable, return the URL; otherwise, returns the fallback URL.
+        """Helper function to check if the given URL is a resolvable URL within the site.
+        If so, redirects to the URL; otherwise, redirects to the fallback URL.
         """
-        if not url:
+        # Only redirect within the site: No scheme, no host, nothing a browser
+        # might interpret as such (e.g., backslashes), no malformed URLs
+        if not url or not url_has_allowed_host_and_scheme(url, allowed_hosts=None):
             return redirect(fallback)
 
-        parsed = urlparse(url)
-        if parsed.scheme or parsed.netloc:
-            # Only redirect within the site
-            return redirect(fallback)
+        path = urlparse(url).path
+        # ``resolve`` expects the path without the script prefix of the deployment
+        script_prefix = get_script_prefix()
+        if script_prefix != "/" and path.startswith(script_prefix):
+            path = "/" + path[len(script_prefix):]
         try:
-            resolve(parsed.path)
+            resolve(path)
         except Resolver404:
             return redirect(fallback)
 

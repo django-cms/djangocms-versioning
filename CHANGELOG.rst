@@ -10,8 +10,9 @@ Unreleased
   view of any version and see its version list and preview URLs. The compare view now
   returns a 403 unless the user may view both versions. Pages can be compared by any staff
   user who can view the page. For other content, users need Django's ``view`` or ``change``
-  permission for the content model, unless the content model implements
-  ``has_view_permission(user)`` or ``has_placeholder_view_permission(user)``.
+  permission for the content (model-level or object-level), unless the content model
+  implements ``has_view_permission(user)`` or ``has_placeholder_view_permission(user)``.
+  A content model's ``has_change_permission(user)`` also grants access.
 
 2.8.0 (2026-10-05)
 ==================

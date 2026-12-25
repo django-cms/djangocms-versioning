@@ -10,7 +10,8 @@ from bs4 import BeautifulSoup
 from cms import __version__ as cms_version
 from cms.admin.utils import GrouperModelAdmin
 from cms.api import create_page
-from cms.models import PageContent
+from cms.models import PageContent, PagePermission
+from cms.models.permissionmodels import ACCESS_PAGE
 from cms.test_utils.testcases import CMSTestCase
 from cms.toolbar.utils import get_object_edit_url, get_object_preview_url
 from cms.utils import get_language_from_request
@@ -36,7 +37,7 @@ from freezegun import freeze_time
 from packaging.version import Version as PackageVersion
 
 import djangocms_versioning.helpers
-from djangocms_versioning import constants, helpers
+from djangocms_versioning import constants, helpers, versionables
 from djangocms_versioning.admin import (
     ExtendedVersionAdminMixin,
     VersionAdmin,
@@ -2296,6 +2297,11 @@ class CompareViewTestCase(CMSTestCase):
             get_cms_setting("CMS_TOOLBAR_URL__PERSIST"): "0",
         }
 
+    def get_staff_user_with_view_permission(self):
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, "view_pollcontent")
+        return user
+
     def test_compare_view_doesnt_allow_user_without_staff_permissions(self):
         version = factories.PollVersionFactory()
         url = self.get_admin_url(
@@ -2325,7 +2331,7 @@ class CompareViewTestCase(CMSTestCase):
         url = self.get_admin_url(
             self.versionable.version_model_proxy, "compare", versions[0].pk
         )
-        user = self.get_staff_user_with_no_permissions()
+        user = self.get_staff_user_with_view_permission()
         with self.login_user_context(user):
             response = self.client.get(url)
         # the version created last will be in its created state (others might have transitioned to archived)
@@ -2377,7 +2383,7 @@ class CompareViewTestCase(CMSTestCase):
             self.versionable.version_model_proxy, "compare", versions[0].pk
         )
         url += f"?compare_to={versions[1].pk}"
-        user = self.get_staff_user_with_no_permissions()
+        user = self.get_staff_user_with_view_permission()
 
         with self.login_user_context(user):
             response = self.client.get(url)
@@ -2419,7 +2425,7 @@ class CompareViewTestCase(CMSTestCase):
     def test_edit_compare_view_handles_nonexistent_v1(self, mocked_messages):
         url = self.get_admin_url(self.versionable.version_model_proxy, "compare", 89)
 
-        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+        with self.login_user_context(self.get_staff_user_with_view_permission()):
             response = self.client.post(url)
 
         self.assertRedirects(response, "/en/admin/", target_status_code=302)
@@ -2438,7 +2444,7 @@ class CompareViewTestCase(CMSTestCase):
         )
         url += "?compare_to=134"
 
-        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+        with self.login_user_context(self.get_staff_user_with_view_permission()):
             response = self.client.post(url)
 
         self.assertRedirects(response, "/en/admin/", target_status_code=302)
@@ -2449,6 +2455,75 @@ class CompareViewTestCase(CMSTestCase):
             mocked_messages.call_args[0][2],
             "poll content version with ID “134” doesn’t exist. Perhaps it was deleted?",
         )
+
+    def test_compare_view_denies_staff_user_without_content_permission(self):
+        version = factories.PollVersionFactory()
+        url = self.get_admin_url(self.versionable.version_model_proxy, "compare", version.pk)
+
+        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_compare_view_allows_staff_user_with_content_change_permission(self):
+        version = factories.PollVersionFactory()
+        url = self.get_admin_url(self.versionable.version_model_proxy, "compare", version.pk)
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, "change_pollcontent")
+
+        with self.login_user_context(user):
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_compare_view_denies_compare_to_version_without_content_permission(self):
+        """The version given by compare_to is checked, too."""
+        version = factories.PageVersionFactory()
+        restricted_version = factories.PageVersionFactory()
+        PagePermission.objects.create(
+            page=restricted_version.content.page, user=self.get_superuser(), can_view=True, grant_on=ACCESS_PAGE
+        )
+        url = self.get_admin_url(
+            versionables.for_content(PageContent).version_model_proxy, "compare", version.pk
+        )
+
+        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+            response = self.client.get(url)
+            response_compare_to = self.client.get(url + f"?compare_to={restricted_version.pk}")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response_compare_to.status_code, 403)
+
+    def test_compare_view_allows_staff_user_for_viewable_page(self):
+        """Any staff user may compare versions of a page they can view"""
+        version = factories.PageVersionFactory()
+        url = self.get_admin_url(
+            versionables.for_content(PageContent).version_model_proxy, "compare", version.pk
+        )
+
+        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["v1"], version)
+
+    def test_compare_view_denies_staff_user_for_view_restricted_page(self):
+        version = factories.PageVersionFactory()
+        other_version = factories.PageVersionFactory(content__page=version.content.page, content__language="en")
+        PagePermission.objects.create(
+            page=version.content.page, user=self.get_superuser(), can_view=True, grant_on=ACCESS_PAGE
+        )
+        url = self.get_admin_url(
+            versionables.for_content(PageContent).version_model_proxy, "compare", version.pk
+        )
+
+        with self.login_user_context(self.get_staff_user_with_no_permissions()):
+            response = self.client.get(url)
+            response_compare_to = self.client.get(url + f"?compare_to={other_version.pk}")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response_compare_to.status_code, 403)
+
 
 
 class VersionChangeListViewTestCase(CMSTestCase):

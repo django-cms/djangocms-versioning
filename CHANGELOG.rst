@@ -5,6 +5,14 @@ Changelog
 Unreleased
 ==========
 
+* fix: Enforced content view permission on the version compare view.
+  Staff users without any permission for the underlying content could open the compare
+  view of any version and see its version list and preview URLs. The compare view now
+  returns a 403 unless the user may view both versions. Pages can be compared by any staff
+  user who can view the page. For other content, users need Django's ``view`` or ``change``
+  permission for the content (model-level or object-level), unless the content model
+  implements ``has_view_permission(user)`` or ``has_placeholder_view_permission(user)``.
+  A content model's ``has_change_permission(user)`` also grants access. (Report by @RahilSahu)
 * feat: ``delete_unpublished_versions`` accepts ``--keep-latest`` to never delete the latest
   version of an object without a draft or published version (per grouper and extra grouping
   fields, e.g. per page and language), so that pruning old unpublished versions does not remove an object's last

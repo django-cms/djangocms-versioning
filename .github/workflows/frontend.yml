@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   e2e:
-    # Playwright does not yet support ubuntu-latest (26.04)
+    # Pinned: Playwright cannot install Chromium dependencies on Ubuntu 26.04 (ubuntu-latest) yet
     runs-on: ubuntu-24.04
 
     steps:

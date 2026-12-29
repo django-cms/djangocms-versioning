@@ -1259,17 +1259,20 @@ class GrouperFormViewTestCase(CMSTestCase):
         self.assertEqual(response.status_code, 403)
         self.assertNotContains(response, "hidden poll", status_code=403)
 
-    def test_grouper_view_allows_staff_user_with_version_permission(self):
+    def _assert_grouper_view_allowed(self, codename):
         factories.PollVersionFactory(content__poll__name="visible poll")
         url = self.get_admin_url(self.versionable.version_model_proxy, "grouper")
-        for codename in ("view_pollcontentversion", "change_pollcontentversion"):
-            with self.subTest(codename=codename):
-                user = self.get_staff_user_with_no_permissions()
-                self.add_permission(user, codename)
-                with self.login_user_context(user):
-                    response = self.client.get(url)
-                self.assertContains(response, "visible poll")
-                user.delete()
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, codename)
+        with self.login_user_context(user):
+            response = self.client.get(url)
+        self.assertContains(response, "visible poll")
+
+    def test_grouper_view_allows_staff_user_with_view_permission(self):
+        self._assert_grouper_view_allowed("view_pollcontentversion")
+
+    def test_grouper_view_allows_staff_user_with_change_permission(self):
+        self._assert_grouper_view_allowed("change_pollcontentversion")
 
     def test_grouper_view_requires_staff_permissions_(self):
         url = self.get_admin_url(self.versionable.version_model_proxy, "grouper")

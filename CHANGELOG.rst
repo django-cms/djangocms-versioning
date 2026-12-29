@@ -13,6 +13,11 @@ Unreleased
   permission for the content (model-level or object-level), unless the content model
   implements ``has_view_permission(user)`` or ``has_placeholder_view_permission(user)``.
   A content model's ``has_change_permission(user)`` also grants access. (Report by @RahilSahu)
+* fix: Enforced permission check on the grouper selection view (``select/``) of the
+  version admin. Staff users without any permission could open the view and see the labels
+  of all grouper objects. The view now returns a 403 unless the user has the ``view`` or
+  ``change`` permission for the version model, as already required by the version changelist
+  it leads to. (Report by @adityasunny06help-coder)
 * feat: ``delete_unpublished_versions`` accepts ``--keep-latest`` to never delete the latest
   version of an object without a draft or published version (per grouper and extra grouping
   fields, e.g. per page and language), so that pruning old unpublished versions does not remove an object's last

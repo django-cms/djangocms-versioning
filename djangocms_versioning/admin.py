@@ -1240,10 +1240,16 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         """Helper function to check if the given URL is a resolvable URL within the site.
         If so, redirects to the URL; otherwise, redirects to the fallback URL.
         """
-        # Only redirect within the site: No scheme, no host, nothing a browser
-        # might interpret as such (e.g., backslashes), no malformed URLs
+        return redirect(url if self._is_internal_url(url) else fallback)
+
+    @staticmethod
+    def _is_internal_url(url):
+        """Checks if the given URL (typically user input from a query parameter) is a
+        resolvable URL within the site."""
+        # Only accept URLs within the site: No scheme (e.g., ``javascript:``), no host,
+        # nothing a browser might interpret as such (e.g., backslashes), no malformed URLs
         if not url or not url_has_allowed_host_and_scheme(url, allowed_hosts=None):
-            return redirect(fallback)
+            return False
 
         path = urlparse(url).path
         # ``resolve`` expects the path without the script prefix of the deployment
@@ -1253,9 +1259,8 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         try:
             resolve(path)
         except Resolver404:
-            return redirect(fallback)
-
-        return redirect(url)
+            return False
+        return True
 
     def unpublish_view(self, request, object_id):
         """Unpublishes the specified version and redirects back to the
@@ -1580,16 +1585,14 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         url = version_list_url(version.content)
         return redirect(url)
 
-    @staticmethod
-    def back_link(request, version=None):
+    @classmethod
+    def back_link(cls, request, version=None):
+        """Returns the URL for the "back" button: The ``back`` query parameter if it is
+        a resolvable URL within the site, the version list otherwise."""
         back_url = request.GET.get("back", None)
-        if back_url:
-            try:
-                # Is return url a valid url?
-                resolve(urlparse(back_url)[2])
-            except Resolver404:
-                # If not ignore
-                back_url = None
+        # The value ends up in an ``href``: Ignore anything but internal URLs
+        if not cls._is_internal_url(back_url):
+            back_url = None
         return back_url or (version_list_url(version.content) if version else None)
 
     def changelist_view(self, request, extra_context=None):

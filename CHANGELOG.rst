@@ -9,7 +9,7 @@ Unreleased
   and unpublish confirmation views accepted URLs with a scheme or a host, e.g.
   ``javascript:`` URLs or links to other sites, and rendered them as the target of the
   "Back" button (reflected XSS, open redirect). Only resolvable URLs within the site are
-  accepted now.
+  accepted now. (Report by Vasilii Rozhnikov)
 * fix: Enforced content view permission on the version compare view.
   Staff users without any permission for the underlying content could open the compare
   view of any version and see its version list and preview URLs. The compare view now

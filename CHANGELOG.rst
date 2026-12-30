@@ -2,9 +2,14 @@
 Changelog
 =========
 
-Unreleased
-==========
+2.8.1 (2026-12-29)
+==================
 
+* feat: ``delete_unpublished_versions`` accepts ``--keep-latest`` to never delete the latest
+  version of an object without a draft or published version (per grouper and extra grouping
+  fields, e.g. per page and language), so that pruning old unpublished versions does not remove an object's last
+  content (#617) by @fsbraun in https://github.com/django-cms/djangocms-versioning/pull/618
+* feat: Redirect back to the page after discarding a draft (#615) by @fsbraun in https://github.com/django-cms/djangocms-versioning/pull/616
 * fix: Enforced content view permission on the version compare view.
   Staff users without any permission for the underlying content could open the compare
   view of any version and see its version list and preview URLs. The compare view now
@@ -13,10 +18,15 @@ Unreleased
   permission for the content (model-level or object-level), unless the content model
   implements ``has_view_permission(user)`` or ``has_placeholder_view_permission(user)``.
   A content model's ``has_change_permission(user)`` also grants access. (Report by @RahilSahu)
-* feat: ``delete_unpublished_versions`` accepts ``--keep-latest`` to never delete the latest
-  version of an object without a draft or published version (per grouper and extra grouping
-  fields, e.g. per page and language), so that pruning old unpublished versions does not remove an object's last
-  content (#617).
+* fix: Enforced permission check on the grouper selection view (``select/``) of the
+  version admin. Staff users without any permission could open the view and see the labels
+  of all grouper objects. The view now returns a 403 unless the user has the ``view`` or
+  ``change`` permission for the version model, as already required by the version changelist
+  it leads to. (Report by @adityasunny06help-coder)
+* fix: Page factories create valid tree nodes by @fsbraun in https://github.com/django-cms/djangocms-versioning/pull/623
+
+**Full Changelog**: https://github.com/django-cms/djangocms-versioning/compare/2.8.0...2.8.1
+
 
 2.8.0 (2026-10-05)
 ==================

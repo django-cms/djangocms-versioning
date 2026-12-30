@@ -1250,12 +1250,29 @@ class GrouperFormViewTestCase(CMSTestCase):
     def setUp(self):
         self.versionable = PollsCMSConfig.versioning[0]
 
-    def test_grouper_view_requires_staff_permissions(self):
+    def test_grouper_view_denies_staff_user_without_permissions(self):
+        factories.PollVersionFactory(content__poll__name="hidden poll")
         with self.login_user_context(self.get_staff_user_with_no_permissions()):
             response = self.client.get(
                 self.get_admin_url(self.versionable.version_model_proxy, "grouper")
             )
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 403)
+        self.assertNotContains(response, "hidden poll", status_code=403)
+
+    def _assert_grouper_view_allowed(self, codename):
+        factories.PollVersionFactory(content__poll__name="visible poll")
+        url = self.get_admin_url(self.versionable.version_model_proxy, "grouper")
+        user = self.get_staff_user_with_no_permissions()
+        self.add_permission(user, codename)
+        with self.login_user_context(user):
+            response = self.client.get(url)
+        self.assertContains(response, "visible poll")
+
+    def test_grouper_view_allows_staff_user_with_view_permission(self):
+        self._assert_grouper_view_allowed("view_pollcontentversion")
+
+    def test_grouper_view_allows_staff_user_with_change_permission(self):
+        self._assert_grouper_view_allowed("change_pollcontentversion")
 
     def test_grouper_view_requires_staff_permissions_(self):
         url = self.get_admin_url(self.versionable.version_model_proxy, "grouper")

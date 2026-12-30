@@ -3893,6 +3893,72 @@ class ListActionsTestCase(CMSTestCase):
             self.assertNotContains(response, "hijack_url")
             self.assertContains(response, version_list_url(version.content))
 
+    unsafe_back_links = (
+        # The paths of all of these resolve: scheme and host must be rejected
+        "javascript://x/en/admin/%0aalert(document.domain)",
+        "javascript:alert(document.domain)//en/admin/",
+        "JaVaScRiPt://x/en/admin/%0aalert(1)",
+        "data://x/en/admin/",
+        "https://evil.example/en/admin/",
+        "//evil.example/en/admin/",
+        "/\\evil.example/en/admin/",
+        "\\\\evil.example/en/admin/",
+        "http:///evil.example/en/admin/",
+    )
+
+    def test_unsafe_back_link_on_confirmation_views(self):
+        """The confirmation views ignore a back query parameter with a scheme or a host"""
+        draft = BlogPostVersionFactory()
+        published = BlogPostVersionFactory(state=constants.PUBLISHED)
+        archived = BlogPostVersionFactory(state=constants.ARCHIVED)
+        views = (
+            ("discard", draft),
+            ("archive", draft),
+            ("unpublish", published),
+            ("revert", archived),
+        )
+        with self.login_user_context(self.get_superuser()):
+            for action, version in views:
+                endpoint = admin_reverse(f"djangocms_versioning_blogcontentversion_{action}", args=(version.pk,))
+                for back in self.unsafe_back_links:
+                    with self.subTest(action=action, back=back):
+                        response = self.client.get(endpoint + "?" + urlencode({"back": back}))
+                        self.assertEqual(response.status_code, 200)
+                        self.assertNotContains(response, escape(back))
+                        self.assertEqual(response.context["back_url"], version_list_url(version.content))
+
+    def test_unsafe_back_link_on_compare_view(self):
+        """The compare view ignores a back query parameter with a scheme or a host"""
+        version = BlogPostVersionFactory()
+        endpoint = admin_reverse("djangocms_versioning_blogcontentversion_compare", args=(version.pk,))
+        with self.login_user_context(self.get_superuser()):
+            for back in self.unsafe_back_links:
+                with self.subTest(back=back):
+                    response = self.client.get(endpoint + "?" + urlencode({"back": back}))
+                    self.assertEqual(response.status_code, 200)
+                    self.assertNotContains(response, escape(back))
+                    self.assertEqual(response.context["return_url"], version_list_url(version.content))
+
+    def test_valid_back_link_on_compare_view(self):
+        """The compare view keeps an internal back link including its query string"""
+        version = BlogPostVersionFactory()
+        endpoint = admin_reverse("djangocms_versioning_blogcontentversion_compare", args=(version.pk,))
+        valid_url = version_list_url(version.content) + "&foo=bar"
+        with self.login_user_context(self.get_superuser()):
+            response = self.client.get(endpoint + "?" + urlencode({"back": valid_url}))
+        self.assertEqual(response.context["return_url"], valid_url)
+
+    def test_back_link_with_script_prefix(self):
+        """Back links of a deployment under a script prefix are accepted"""
+        version = BlogPostVersionFactory()
+        with override_script_prefix("/prefix/"):
+            valid_url = version_list_url(version.content)
+            self.assertTrue(valid_url.startswith("/prefix/"))
+            request = RequestFactory().get("/", {"back": valid_url + "&foo=bar"})
+            self.assertEqual(VersionAdmin.back_link(request, version), valid_url + "&foo=bar")
+            request = RequestFactory().get("/", {"back": "https://evil.example" + valid_url})
+            self.assertEqual(VersionAdmin.back_link(request, version), valid_url)
+
 class VersioningAdminButtonsTestCase(CMSTestCase):
     def _get_versioning_url(self, version, action, versionable=PollsCMSConfig.versioning[0]):
         """Helper method to return the expected action url

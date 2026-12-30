@@ -5,6 +5,11 @@ Changelog
 2.8.1 (2026-12-29)
 ==================
 
+* fix: The ``back`` query parameter of the compare view and of the archive, discard, revert
+  and unpublish confirmation views accepted URLs with a scheme or a host, e.g.
+  ``javascript:`` URLs or links to other sites, and rendered them as the target of the
+  "Back" button (reflected XSS, open redirect). Only resolvable URLs within the site are
+  accepted now. (Report by Vasilii Rozhnikov)
 * feat: ``delete_unpublished_versions`` accepts ``--keep-latest`` to never delete the latest
   version of an object without a draft or published version (per grouper and extra grouping
   fields, e.g. per page and language), so that pruning old unpublished versions does not remove an object's last

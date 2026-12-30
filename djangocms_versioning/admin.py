@@ -1130,6 +1130,9 @@ class VersionAdmin(ChangeListActionsMixin, admin.ModelAdmin, metaclass=MediaDefi
         """Displays an intermediary page to select a grouper object
         to show versions of.
         """
+        # The form lists all grouper objects: require the same permission as the version changelist
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
         language = get_language_from_request(request)
         versionable = versionables.for_content(self.model._source_model)
         context = dict(
